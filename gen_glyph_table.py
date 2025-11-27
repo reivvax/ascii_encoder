@@ -1,5 +1,4 @@
 from PIL import Image, ImageDraw, ImageFont
-import sys
 import os
 import argparse
 from pathlib import Path
@@ -18,7 +17,7 @@ rows = 128
 cols = 128
 ratios = []
 for ch in chars:
-    im = Image.new("L", (cols, rows), 255)  # grayscale
+    im = Image.new("L", (cols, rows), 255)
     draw = ImageDraw.Draw(im)
     bbox = draw.textbbox((0, 0), ch, font=font)
     w, h = bbox[2] - bbox[0], bbox[3] - bbox[1]
@@ -43,6 +42,5 @@ with open(out_header, "w", encoding="utf-8") as f:
         esc = c
         if c == '\\': esc = "\\\\"
         elif c == '\'': esc = "\\'"
-        # elif c == '"': esc = "\\\""
         f.write("  '%s',\n" % esc)
     f.write("};\n")
