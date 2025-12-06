@@ -1,6 +1,7 @@
 from PIL import Image, ImageDraw, ImageFont
 import os
 import argparse
+import string
 from pathlib import Path
 
 parser = argparse.ArgumentParser(description="Generate a C++ header with ASCII characters sorted by ink coverage.")
@@ -10,7 +11,8 @@ args = parser.parse_args()
 font_path = Path(os.path.join(os.getcwd(), args.font))
 font_size = 64
 out_header = "glyph_table.hpp"
-chars = [chr(i) for i in range(32, 126)]
+# chars = [chr(i) for i in range(32, 126)]
+chars = list(string.ascii_lowercase) + list(string.ascii_uppercase) + [' ', '.']
 font = ImageFont.truetype(font_path, font_size)
 
 rows = 128

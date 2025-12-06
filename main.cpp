@@ -25,48 +25,26 @@ class Renderer {
     uint32_t font_size = 20;
     uint32_t char_height;
     uint32_t char_width;
-    // cv::Mat glyph;
     std::unordered_map<char, cv::Mat> glyphs;
     cv::Ptr<cv::freetype::FreeType2> ft = cv::freetype::createFreeType2();
     std::string width_char = " "; // widest char in cv for mono fonts
     std::string ascii_chars_ordered = std::string(ASCII_BY_INK.begin(), ASCII_BY_INK.end());
 
     void update_renderer_params() {
-        // uint32_t target_actual_height = mat_size.height / rows_count; // actual size is the result of getTextSize().height
-        // std::cout << "target_actual: " <<  target_actual_height << "\n";
-        // uint32_t low = 5, high = (2 << 15) - 1; // interval for font_size [ )
-        // cv::Size size;
-        // int baseline = 0;
-        // uint32_t mid;
-        // while (low < high) {
-        //     mid = (low + high) / 2;
-        //     size = ft->getTextSize(ascii_chars_ordered, mid, -1, &baseline);
-        //     uint32_t current_height = size.height + baseline;
-        //     if (current_height > target_actual_height) {
-        //         high = mid;
-        //     } else if (current_height < target_actual_height) {
-        //         low = mid + 1;
-        //     } else {
-        //         font_size = mid;
-        //         break;
-        //     }
-        // }
-        // font_size = low - 1;
-        // size = ft->getTextSize(ascii_chars_ordered, font_size, -1, &baseline);
-        std::cout << "==================\nfont_size=" << font_size << "\n";
+        // std::cout << "==================\nfont_size=" << font_size << "\n";
         int baseline = 0;
         cv::Size size = ft->getTextSize(ascii_chars_ordered, font_size, -1, &baseline);
         char_height = size.height + baseline;
         char_width = ft->getTextSize(width_char, font_size, -1, 0).width;  // from different string
         rows_count = mat_size.height / char_height;
         cols_count = mat_size.width / char_width;
-        std::cout << "char dims " << char_height << " " << char_width << "\n";
-        std::cout << "rows and cols " << rows_count << " " << cols_count << "\n";
+        // std::cout << "char dims " << char_height << " " << char_width << "\n";
+        // std::cout << "rows and cols " << rows_count << " " << cols_count << "\n";
 
         for (char c : ascii_chars_ordered) {
-            glyphs[c] = cv::Mat(char_height, char_width, CV_8UC3, cv::Scalar(0, 0, 0));
+            cv::Mat glyph(char_height, char_width, CV_8UC3, cv::Scalar(0, 0, 0));
             ft->putText(
-                glyphs[c],
+                glyph,
                 std::string(1, c),
                 cv::Point(0, size.height),
                 font_size,
@@ -75,6 +53,8 @@ class Renderer {
                 cv::LINE_AA, true
             );
 
+            glyph.convertTo(glyph, CV_32FC3, 1.0/255.0);
+            glyphs[c] = glyph;
         }
     }
 
@@ -103,7 +83,6 @@ public:
         if (new_font_size == font_size)
             return;
         font_size = new_font_size;
-        std::cout << "new font_size: " << font_size << "\n";
         update_renderer_params();
     }
 
@@ -121,16 +100,16 @@ public:
         cv::Mat gray_small;
         cv::cvtColor(small, gray_small, cv::COLOR_BGR2GRAY);
 
-        cv::Mat img(mat_size.height, mat_size.width, CV_8UC3, cv::Scalar(0, 0, 0));
-        // std::cout << "mat dims: " << mat_size.height << "x" << mat_size.width << "\n";
-        // std::cout << "max rect: " << rows_count * char_height << "x" << static_cast<double>(cols_count - 1) / cols_count * mat_size.width + char_width << "\n";
+        cv::Mat img(mat_size.height, mat_size.width, CV_32FC3, cv::Scalar(0, 0, 0));
         
+        cv::Mat colored_glyph;
         int chars_count = ascii_chars_ordered.size();
         for (int row = 0; row < rows_count; row++) {
             for (int col = 0; col < cols_count; col++) {
                 cv::Vec3b entry = small.at<cv::Vec3b>(row, col);
                 int b = entry[0], g = entry[1], r = entry[2];
                 cv::Scalar color(b, g, r);
+                color = color / 255.0;
 
                 uint8_t brightness = gray_small.at<uint8_t>(row, col);
                 int idx = brightness * (chars_count - 1) / 255;
@@ -138,15 +117,11 @@ public:
 
                 cv::Rect roi(static_cast<double>(col) / cols_count * mat_size.width, row * char_height, char_width, char_height); // top left corner
                 cv::Mat destROI = img(roi);
-                cv::Mat colored;
-                glyphs[c].convertTo(colored, CV_32FC3, 1.0 / 255.0);
-                cv::multiply(colored, cv::Scalar(color[0]/255.0, color[1]/255.0, color[2]/255.0), colored);
-
-                colored.convertTo(colored, CV_8UC3, 255.0);
-                colored.copyTo(destROI);
+                cv::multiply(glyphs[c], color, destROI);
             }
         }
         cv::imshow(window_name, img);
+        cv::imshow("gray small", gray_small);
     }
 };
 
@@ -205,27 +180,11 @@ public:
 
 void test() {
     using namespace cv;
-    // cv::Mat img(200, 200, CV_8UC3, cv::Scalar(0, 0, 0));
 
     cv::Ptr<cv::freetype::FreeType2> ft2;
     ft2 = cv::freetype::createFreeType2();
 
-    // Load your TTF font
     ft2->loadFontData("../fonts/CascadiaMono-Regular.ttf", 0);
-
-    // Draw text
-    // std::string text = "p";
-    // int fontHeight = 37;  // in pixels
-    // cv::Scalar color(255, 255, 255); // BGR
-    // int base_line = 0;
-    // auto textSize = ft2->getTextSize(text, fontHeight, -1, &base_line);
-    // std::cout << "Text width: " << textSize.width << std::endl;
-    // std::cout << "Text height: " << textSize.height << std::endl;
-    // std::cout << "baseline: " << base_line << "\n";
-
-    // ft2->putText(img, text, cv::Point(0,0), fontHeight, color, cv::FILLED, cv::LINE_AA, true);
-    // cv::imshow("ex", img);
-    // cv::waitKey(0);
 
     String text = std::string(ASCII_BY_INK.begin(), ASCII_BY_INK.end());
     int fontHeight = 60;
