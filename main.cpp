@@ -20,6 +20,7 @@ static uint32_t MIN_FONT_SIZE = 12;
 
 class Renderer {
     cv::Size mat_size;
+    cv::Mat frame_mat;
     uint32_t rows_count;
     uint32_t cols_count;
     uint32_t font_size = 20;
@@ -31,15 +32,12 @@ class Renderer {
     std::string ascii_chars_ordered = std::string(ASCII_BY_INK.begin(), ASCII_BY_INK.end());
 
     void update_renderer_params() {
-        // std::cout << "==================\nfont_size=" << font_size << "\n";
         int baseline = 0;
         cv::Size size = ft->getTextSize(ascii_chars_ordered, font_size, -1, &baseline);
         char_height = size.height + baseline;
         char_width = ft->getTextSize(width_char, font_size, -1, 0).width;  // from different string
         rows_count = mat_size.height / char_height;
         cols_count = mat_size.width / char_width;
-        // std::cout << "char dims " << char_height << " " << char_width << "\n";
-        // std::cout << "rows and cols " << rows_count << " " << cols_count << "\n";
 
         for (char c : ascii_chars_ordered) {
             cv::Mat glyph(char_height, char_width, CV_8UC3, cv::Scalar(0, 0, 0));
@@ -53,7 +51,7 @@ class Renderer {
                 cv::LINE_AA, true
             );
 
-            glyph.convertTo(glyph, CV_32FC3, 1.0/255.0);
+            glyph.convertTo(glyph, CV_32FC3, 1.0 / 255.0);
             glyphs[c] = glyph;
         }
     }
@@ -68,8 +66,46 @@ class Renderer {
             mat_size.height = MAX_WIDTH * hw_ratio;
         }
 
+        frame_mat = cv::Mat(mat_size.height, mat_size.width, CV_32FC3, cv::Scalar(0, 0, 0));
+
         ft->loadFontData(font_path, 0);
         update_renderer_params();
+    }
+
+    std::vector<std::vector<int>> floyd_steinberg_dither(cv::Mat& gray, int levels_count) {
+        int h = gray.rows;
+        int w = gray.cols;
+        
+        // for error accumulation
+        cv::Mat fgray;
+        gray.convertTo(fgray, CV_32F); // gray mat is small, not expensive
+
+        std::vector<std::vector<int>> res_levels(h, std::vector<int>(w));
+
+        float scale = (levels_count - 1) / 255.0;
+
+        for (int row = 0; row < h; row++) {
+            for (int col = 0; col < w; col++) {
+                float old_val = fgray.at<float>(row, col);
+                int idx = int(old_val * scale + 0.5f);
+                idx = std::max(0, std::min(idx, levels_count - 1)); // clamp
+                res_levels[row][col] = idx;
+    
+                float new_val = idx / scale;
+                float err = old_val - new_val;
+
+                if (col + 1 < w)
+                    fgray.at<float>(row, col + 1) += err * 7.0f / 16.0f;
+                if (row + 1 < h) {
+                    if (col > 0)
+                        fgray.at<float>(row + 1, col - 1) += err * 3.0f / 16.0f;
+                    fgray.at<float>(row + 1, col) += err * 5.0f / 16.0f;
+                    if (col + 1 < w) 
+                        fgray.at<float>(row + 1, col + 1) += err * 1.0f / 16.0f;
+                }
+            }
+        }
+        return res_levels;
     }
 
 public:
@@ -100,27 +136,27 @@ public:
         cv::Mat gray_small;
         cv::cvtColor(small, gray_small, cv::COLOR_BGR2GRAY);
 
-        cv::Mat img(mat_size.height, mat_size.width, CV_32FC3, cv::Scalar(0, 0, 0));
-        
+        std::vector<std::vector<int>> levels = floyd_steinberg_dither(gray_small, ascii_chars_ordered.size());
+
+        frame_mat.setTo(0);
         cv::Mat colored_glyph;
-        int chars_count = ascii_chars_ordered.size();
         for (int row = 0; row < rows_count; row++) {
             for (int col = 0; col < cols_count; col++) {
                 cv::Vec3b entry = small.at<cv::Vec3b>(row, col);
-                int b = entry[0], g = entry[1], r = entry[2];
-                cv::Scalar color(b, g, r);
+                cv::Scalar color(entry[0], entry[1], entry[2]);
                 color = color / 255.0;
 
-                uint8_t brightness = gray_small.at<uint8_t>(row, col);
-                int idx = brightness * (chars_count - 1) / 255;
+                // uint8_t brightness = gray_small.at<uint8_t>(row, col);
+                // int idx = brightness * (chars_count - 1) / 255;
+                int idx = levels[row][col];
                 char c = ascii_chars_ordered[idx];
 
                 cv::Rect roi(static_cast<double>(col) / cols_count * mat_size.width, row * char_height, char_width, char_height); // top left corner
-                cv::Mat destROI = img(roi);
+                cv::Mat destROI = frame_mat(roi);
                 cv::multiply(glyphs[c], color, destROI);
             }
         }
-        cv::imshow(window_name, img);
+        cv::imshow(window_name, frame_mat);
         cv::imshow("gray small", gray_small);
     }
 };
@@ -176,49 +212,6 @@ public:
         return 0;
     }
 };
-
-
-void test() {
-    using namespace cv;
-
-    cv::Ptr<cv::freetype::FreeType2> ft2;
-    ft2 = cv::freetype::createFreeType2();
-
-    ft2->loadFontData("../fonts/CascadiaMono-Regular.ttf", 0);
-
-    String text = std::string(ASCII_BY_INK.begin(), ASCII_BY_INK.end());
-    int fontHeight = 60;
-    int thickness = -1;
-    int linestyle = 8;
-    Mat img(1000, 4000, CV_8UC3, Scalar::all(0));
-    int baseline=0;
-    Size textSize = ft2->getTextSize(text,
-                                    fontHeight,
-                                    thickness,
-                                    &baseline);
-    std::cout << baseline << "\n";
-    // center the text
-    Point textOrg((img.cols - textSize.width) / 2,
-                (img.rows + textSize.height) / 2);
-    // draw the box
-    rectangle(img, textOrg + Point(0, baseline),
-            textOrg + Point(textSize.width, -textSize.height),
-            Scalar(0,255,0),1,8);
-    // ... and the baseline first
-    line(img, textOrg + Point(0, 0),
-        textOrg + Point(textSize.width, 0),
-        Scalar(0, 0, 255),1,8);
-    // then put the text itself
-
-
-    ft2->putText(img, text, textOrg, fontHeight,
-                Scalar::all(255), thickness, linestyle, true);
-
-
-    cv::imshow("test", img);
-    cv::waitKey(0);
-
-}
 
 
 int main(int argc, char** argv) {
